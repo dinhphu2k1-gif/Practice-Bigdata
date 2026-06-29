@@ -1,0 +1,127 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: cdc_postgres
+    # restart: always
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: bankdb
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    command: 
+      - "postgres"
+      - "-c"
+      - "wal_level=logical"
+      - "-c"
+      - "max_replication_slots=5"
+      - "-c"
+      - "max_wal_senders=5"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - cdc-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d bankdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.4.0
+    container_name: cdc_zookeeper
+    # restart: always
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    networks:
+      - cdc-net
+
+  kafka:
+    image: confluentinc/cp-kafka:7.4.0
+    container_name: cdc_kafka
+    # restart: always
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    networks:
+      - cdc-net
+
+  schema-registry:
+    image: confluentinc/cp-schema-registry:7.4.0
+    container_name: cdc_schema_registry
+    # restart: always
+    depends_on:
+      - kafka
+    ports:
+      - "8081:8081"
+    environment:
+      SCHEMA_REGISTRY_HOST_NAME: schema-registry
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: 'kafka:29092'
+    networks:
+      - cdc-net
+
+  goldengate:
+    build: 
+      context: .
+      dockerfile: ogg-custom/Dockerfile
+    container_name: cdc_goldengate
+    restart: on-failure
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+    ports:
+      - "9001:9001" # Service Manager
+      - "9002:9002" # AdminServer PG
+      - "9003:9003" # DistServer PG
+      - "9004:9004" # RecvServer PG
+      - "9005:9005" # PMServer PG
+      - "9006:9006" # AdminServer BD
+      - "9007:9007" # DistServer BD
+      - "9008:9008" # RecvServer BD
+      - "9009:9009" # PMServer BD
+    environment:
+      OGG_ADMIN_PWD: ${OGG_ADMIN_PASSWORD}
+    volumes:
+      - ogg-data:/u01/app/ogg/deployments
+    networks:
+      - cdc-net
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: cdc_kafka_ui
+    ports:
+      - "8080:8080"
+    restart: always
+    environment:
+      - KAFKA_CLUSTERS_0_NAME=local
+      - KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS=kafka:29092
+      - KAFKA_CLUSTERS_0_ZOOKEEPER=zookeeper:2181
+      - KAFKA_CLUSTERS_0_SCHEMAREGISTRY=http://schema-registry:8081
+    depends_on:
+      kafka:
+        condition: service_started
+      schema-registry:
+        condition: service_started
+    networks:
+      - cdc-net
+
+volumes:
+  postgres-data:
+  ogg-data:
+
+networks:
+  cdc-net:

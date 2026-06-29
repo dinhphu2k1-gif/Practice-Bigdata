@@ -1,0 +1,5 @@
+oracle.install.responseFileVersion=/oracle/install/rspfmt_ogginstall_response_schema_v21_1_0
+INSTALL_OPTION=Generic
+SOFTWARE_LOCATION=/u01/app/ogg/bd
+
+UNIX_GROUP_NAME=oinstall

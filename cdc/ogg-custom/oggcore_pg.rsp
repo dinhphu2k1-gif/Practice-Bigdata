@@ -1,0 +1,5 @@
+oracle.install.responseFileVersion=/oracle/install/rspfmt_ogginstall_response_schema_v25_1_0
+INSTALL_OPTION=PostgreSQL
+SOFTWARE_LOCATION=/u01/app/ogg/pg
+INVENTORY_LOCATION=/u01/app/oraInventory
+UNIX_GROUP_NAME=oinstall
